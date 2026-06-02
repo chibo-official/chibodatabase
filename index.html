@@ -57,11 +57,12 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
 .dash-row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px}
 .panel{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-lg);padding:16px 18px}
 .panel-title{font-size:11px;color:var(--text3);letter-spacing:.06em;text-transform:uppercase;font-weight:700;margin-bottom:12px}
-.bar-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;font-size:12px}
-.bar-label{color:var(--text2)}.bar-group{display:flex;align-items:center;gap:8px}
-.bar-track{width:80px;height:5px;background:var(--bg3);border-radius:3px;overflow:hidden}
-.bar-fill{height:100%;border-radius:3px;transition:width .4s ease}
-.bar-n{font-weight:500;min-width:24px;text-align:right;color:var(--text)}
+.bar-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;font-size:14px}
+.bar-label{color:var(--text2);font-weight:500;min-width:72px}
+.bar-group{display:flex;align-items:center;gap:10px;flex:1;margin-left:12px}
+.bar-track{flex:1;height:10px;background:var(--bg3);border-radius:5px;overflow:hidden;max-width:200px}
+.bar-fill{height:100%;border-radius:5px;transition:width .6s ease}
+.bar-n{font-weight:700;min-width:32px;text-align:right;color:var(--text);font-size:18px;font-family:var(--font-serif)}
 .tl-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;margin-top:5px}
 .tl-item{display:flex;gap:10px;padding:5px 0;font-size:12px}
 .tl-text{color:var(--text2)}.tl-date{font-size:11px;color:var(--text3)}
@@ -176,7 +177,7 @@ select{padding:8px 12px;border:1px solid var(--border);border-radius:var(--radiu
             <div class="kpi blue"><div class="kpi-label">海外出店国数</div><div class="kpi-val" id="kpi-countries">—</div><div class="kpi-sub">アジア中心</div></div>
           </div>
           <div class="dash-row">
-            <div class="panel"><div class="panel-title">営業中の内訳</div><div id="dash-bars"></div></div>
+            <div class="panel" id="panel-breakdown"><div class="panel-title">営業中の内訳</div><div id="dash-bars"></div></div>
             <div class="panel"><div class="panel-title">最近の動き</div><div id="dash-recent"></div></div>
           </div>
           <div class="panel"><div class="panel-title">業態別（営業中）</div><div id="dash-types" style="display:flex;gap:10px;flex-wrap:wrap"></div></div>
@@ -218,7 +219,7 @@ select{padding:8px 12px;border:1px solid var(--border);border-radius:var(--radiu
 // GASデプロイ後に発行されるURLを貼り付ける
 // 例: 'https://script.google.com/macros/s/AKfyc.../exec'
 // ============================================================
-const GAS_URL = 'https://script.google.com/macros/s/AKfycby5DR8sAT2zC6vL5fM-zj9BP5rTRCA9_k51II0I4ZLks9GtedoaPnwL8xWsvsoQupPi/exec';
+const GAS_URL = 'https://script.google.com/macros/s/AKfycbwyiTvcU7JM9pOE_ttko_WAkA_pCAyccvF1X8RYzPHrmf6fJ7GMt_wFbQF4JU90AUWH/exec';
 
 const SHEET_URL = 'https://docs.google.com/spreadsheets/d/1LAdaHROeKGqy7hSDuoue4IoLYbu4lmYgEpKnMwPpbmU/edit';
 
@@ -329,9 +330,11 @@ function showError(msg) {
     </div>`;
 }
 function onDataLoaded() {
-  showLoading(false); updateCounts(); updateLastUpdated();
-  if (curTab==='stores')   renderGrid();
-  if (curTab==='timeline') renderTimeline();
+  showLoading(false);
+  updateCounts();
+  updateLastUpdated();
+  renderTimeline(); // 常に描画（タブ切替時も確実に表示）
+  if (curTab==='stores') renderGrid();
 }
 function updateLastUpdated() {
   const t = sessionStorage.getItem('chiboDataTime');
@@ -478,19 +481,35 @@ function closeDetail() { document.getElementById('dpanel').style.display='none';
 function getYear(open) {
   if (!open) return null;
   // 「1973年12月9日」形式
-  let m = open.match(/^(\d{4})年/);
+  let m = String(open).match(/^(\d{4})年/);
   if (m) return m[1];
-  // 「1973/12/09」形式（念のため）
-  m = open.match(/^(\d{4})\//);
+  // 「1973/12/09」形式
+  m = String(open).match(/^(\d{4})\//);
   if (m) return m[1];
+  // 「1973-12-09」形式
+  m = String(open).match(/^(\d{4})-/);
+  if (m) return m[1];
+  // Date文字列から年を抽出「Wed Dec 09 1973...」
+  m = String(open).match(/\b(19|20)\d{2}\b/);
+  if (m) return m[0];
   return null;
 }
 
 function renderTimeline() {
+  const el = document.getElementById('tllist');
+  if (!el) return;
+
+  if (!STORES || !STORES.length) {
+    el.innerHTML = '<div class="empty"><i class="ti ti-refresh"></i>データ読み込み中...</div>';
+    return;
+  }
+
   const byY = {};
+  let noDateCount = 0;
+
   STORES.forEach(s => {
     const y = getYear(s.open);
-    if (!y) return;
+    if (!y) { noDateCount++; return; }
     if (!byY[y]) byY[y] = [];
     byY[y].push(s);
   });
@@ -498,12 +517,12 @@ function renderTimeline() {
   const years = Object.keys(byY).sort((a, b) => Number(b) - Number(a));
 
   if (!years.length) {
-    document.getElementById('tllist').innerHTML =
-      '<div class="empty"><i class="ti ti-calendar-off"></i>開店日データがありません</div>';
+    el.innerHTML = '<div class="empty"><i class="ti ti-calendar-off"></i>' +
+      '年表データがありません（開店日未登録: ' + noDateCount + '件）</div>';
     return;
   }
 
-  document.getElementById('tllist').innerHTML = years.map(y => `
+  el.innerHTML = years.map(y => `
     <div class="tl-year-wrap">
       <div class="tl-yr">${y}</div>
       <div class="tl-entries">
@@ -513,20 +532,21 @@ function renderTimeline() {
           <div class="tl-entry" onclick="showTab('stores');openDetail(${s.code})">
             <div>
               <div class="tl-ename">${s.name}</div>
-              <div class="tl-emeta">${s.open}${s.close ? ' → ' + s.close + ' 閉店' : ''} · ${s.pref || s.country} · ${s.fc}</div>
+              <div class="tl-emeta">${s.open || '開店日不明'}${s.close ? ' → ' + s.close + ' 閉店' : ''} · ${s.pref || s.country || ''} · ${s.fc}</div>
             </div>
             <span class="badge badge-${s.status === '営業中' ? 'open' : 'closed'}">${s.status}</span>
           </div>`).join('')}
       </div>
-    </div>`).join('');
+    </div>`).join('') +
+    (noDateCount > 0 ? `<div style="font-size:11px;color:var(--text3);padding:8px 16px;text-align:center">※開店日未登録: ${noDateCount}件</div>` : '');
 }
 
 function showTab(id) {
   curTab=id;
   ['dash','stores','timeline'].forEach(t=>{ document.getElementById('pane-'+t).style.display=t===id?'block':'none'; });
   document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===id));
-  if(id==='stores') renderGrid();
-  if(id==='timeline') renderTimeline();
+  if(id==='stores') { renderGrid(); }
+  if(id==='timeline') { renderTimeline(); }
   if(id!=='stores') closeDetail();
 }
 
